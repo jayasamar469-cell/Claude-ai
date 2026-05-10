@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Cat's Cradle - Interactive</title>
+  
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.4.1/lib/p5.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+  <style>
+    body { margin: 0; padding: 0; overflow: hidden; background-color: #00040a; }
+    canvas { display: block; }
+    #status {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      color: #00f2ff;
+      font-family: monospace;
+      z-index: 10;
+      background: rgba(0,0,0,0.6);
+      padding: 8px;
+      border-radius: 4px;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="status">Requesting Camera Access...</div>
+
+  <script>
+    let handsResults = null;
+    const videoElement = document.createElement('video');
+    videoElement.style.display = "none";
+    document.body.appendChild(videoElement);
+
+    // 1. Initialize MediaPipe Hands
+    const hands = new Hands({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+
+    hands.setOptions({
+      maxNumHands: 2,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.6,
+      minTrackingConfidence: 0.6
+    });
+
+    hands.onResults((results) => {
+      handsResults = results;
+      const status = document.getElementById('status');
+      if (results.multiHandLandmarks.length > 0) {
+        status.innerText = "Hands Connected";
+        status.style.color = "#00ff00";
+      } else {
+        status.innerText = "Show both hands to the camera";
+        status.style.color = "#00f2ff";
+      }
+    });
+
+    // 2. Forced Camera Access & MediaPipe Start
+    async function startApp() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ 
+          video: { facingMode: "user", width: 1280, height: 720 } 
+        });
+        videoElement.srcObject = stream;
+        videoElement.setAttribute('playsinline', ''); // Required for iOS
+        await videoElement.play();
+        
+        // Start MediaPipe Camera Utility
+        const camera = new Camera(videoElement, {
+          onFrame: async () => {
+            await hands.send({image: videoElement});
+          },
+          width: 1280,
+          height: 720
+        });
+        camera.start();
+      } catch (err) {
+        document.getElementById('status').innerText = "Error: " + err.message;
+        console.error("Camera Error: ", err);
+      }
+    }
+
+    // 3. p5.js Visuals
+    function setup() {
+      createCanvas(windowWidth, windowHeight);
+      startApp(); // Call camera access when p5 is ready
+    }
+
+    function draw() {
+      // Midnight Blue background with CRT-style darkening
+      background(0, 4, 20);
+      drawScanlines();
+
+      if (handsResults && handsResults.multiHandLandmarks.length > 0) {
+        let handData = [];
+
+        for (let i = 0; i < handsResults.multiHandLandmarks.length; i++) {
+          let landmarks = handsResults.multiHandLandmarks[i];
+          let processedPoints = landmarks.map(p => ({
+            x: (1 - p.x) * width, // Mirroring for natural feel
+            y: p.y * height
+          }));
+          handData.push(processedPoints);
+          drawJoints(processedPoints);
+        }
+
+        // Draw strings only if 2 hands are visible
+        if (handData.length === 2) {
+          drawStrings(handData[0], handData[1]);
+        }
+      }
+    }
+
+    function drawJoints(points) {
+      noStroke();
+      fill(0, 242, 255, 220); 
+      drawingContext.shadowBlur = 15;
+      drawingContext.shadowColor = 'cyan';
+      
+      points.forEach(p => {
+        ellipse(p.x, p.y, 7, 7);
+      });
+    }
+
+    function drawStrings(handA, handB) {
+      let tips = [4, 8, 12, 16, 20]; // Thumb, Index, Middle, Ring, Pinky
+      drawingContext.shadowBlur = 25;
+      
+      tips.forEach((index, i) => {
+        let p1 = handA[index];
+        let p2 = handB[index];
+        
+        let d = dist(p1.x, p1.y, p2.x, p2.y);
+        let thickness = map(d, 0, width, 6, 1);
+        
+        strokeWeight(max(thickness, 1));
+        // lerpColor creates the neon gradient pulse
+        let col = lerpColor(color('#ff00ff'), color('#00ffff'), map(sin(frameCount * 0.08 + i), -1, 1, 0, 1));
+        stroke(col);
+        
+        line(p1.x, p1.y, p2.x, p2.y);
+
+        // Particle Trigger if fingertips are close
+        if (d < 35) {
+          createExplosion(p1.x, p1.y, col);
+        }
+      });
+    }
+
+    function createExplosion(x, y, col) {
+      for(let i=0; i<3; i++) {
+        fill(col);
+        noStroke();
+        ellipse(x + random(-15, 15), y + random(-15, 15), random(2, 6));
+      }
+    }
+
+    function drawScanlines() {
+      stroke(255, 255, 255, 12);
+      strokeWeight(1);
+      for (let i = 0; i < height; i += 4) {
+        line(0, i, width, i);
+      }
+    }
+
+    function windowResized() {
+      resizeCanvas(windowWidth, windowHeight);
+    }
+  </script>
+</body>
+</html>
